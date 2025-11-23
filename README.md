@@ -149,6 +149,92 @@ ffplay /dev/video20
 
 This approach allows you to treat the streamed sensor data as a normal camera device connected to the workstation, enabling you to run sensor launch files and other applications that expect local camera devices.
 
+# Servo Control Modes
+
+There are three ways to control the servos:
+
+## Method 1: Raspberry Pi Keyboard Control (Local)
+
+Control servos directly from the Raspberry Pi using keyboard input.
+
+**On Raspberry Pi:**
+```bash
+python servo_receiver_udp.py --mode curses
+```
+
+**Controls:**
+- Use keyboard to control servo positions interactively
+- Press 'q' to quit
+
+---
+
+## Method 2: Remote Direct UDP Control
+
+Control servos from your workstation using UDP commands.
+
+**On Raspberry Pi (start receiver first):**
+```bash
+python servo_receiver_udp.py --mode udp
+```
+
+**On Your Workstation:**
+```bash
+# Set the ip address for pi, move blue servo by +5 degrees
+python3 send_servo_udp.py --ip 192.168.2.189 step --blue 5
+
+# Check current servo status
+python3 send_servo_udp.py --ip 192.168.2.189 status
+
+# Move servos to home position
+python3 send_servo_udp.py --ip 192.168.2.189 home
+```
+
+**Note:** Replace `192.168.2.189` with your Raspberry Pi's actual IP address.
+
+---
+
+## Method 3: Remote ROS Control
+
+Control servos using ROS topics from your workstation.
+
+**On Raspberry Pi (start receiver first):**
+```bash
+python servo_receiver_udp.py --mode udp
+```
+
+**On Your Workstation:**
+
+1. **Start the ROS node** (Terminal 1):
+```bash
+python3 ros_send_servo.py
+```
+
+2. **Send commands via ROS topic** (Terminal 2):
+```bash
+# Set servo positions: [blue_angle, green_angle]
+# Example: blue=40°, red=70°
+rostopic pub /servo/set std_msgs/Float32MultiArray "data: [40, 70]" -1
+
+# Check current status (status topic should always be published)
+rostopic echo /servo/status
+```
+
+**ROS Topic Details:**
+- **Topic name:** `/servo/set`
+- **Message type:** `std_msgs/Float32MultiArray`
+- **Data format:** `[blue_servo_angle, green_servo_angle]`
+- **Angle range:** 0-180 degrees
+
+---
+
+## Quick Command Reference
+
+| Mode | Raspberry Pi Command | Workstation Command |
+|------|---------------------|---------------------|
+| **Keyboard** | `python servo_receiver_udp.py --mode curses` | N/A |
+| **UDP** | `python servo_receiver_udp.py --mode udp` | `python3 send_servo_udp.py --ip <IP> <cmd>` |
+| **ROS** | `python servo_receiver_udp.py --mode udp` | `python3 ros_send_servo.py` + `rostopic pub` |
+
 ## Performance Optimization
 
 - Use USB 3.0 connection for RealSense camera
