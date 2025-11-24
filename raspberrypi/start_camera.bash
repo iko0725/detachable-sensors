@@ -1,0 +1,1 @@
+ffmpeg -stats -loglevel info   -f v4l2 -framerate 30 -video_size 640x480 -input_format yuyv422 -i /dev/video4   -vf format=yuv420p   -c:v libx264 -preset ultrafast -tune zerolatency   -x264-params keyint=15:min-keyint=15:scenecut=0:bframes=0   -b:v 2M -maxrate 2M -bufsize 2M   -f mpegts "udp://192.168.2.118:5001?pkt_size=1316"

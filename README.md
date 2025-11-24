@@ -123,6 +123,53 @@ gst-launch-1.0 udpsrc port=5001 ! \
   videoconvert ! autovideosink
 ```
 
+---
+
+### ⚡ **Recommended Method: Fastest, Lowest Latency** (Latest Verified)
+
+This method provides near-zero latency for real-time camera streaming.
+
+#### **Step 1: Start Camera on Raspberry Pi**
+
+```
+bash start_camera.bash
+```
+
+#### **Step 2: View Stream on Workstation**
+
+You have two options:
+
+**Option A: Direct Video Window (GStreamer)**
+
+For just viewing the video in a popup window:
+
+```bash
+gst-launch-1.0 -v udpsrc port=5001 buffer-size=5242880 \
+  caps="video/mpegts, systemstream=(boolean)true, packetsize=(int)188" ! \
+  tsparse ! decodebin ! videoconvert ! autovideosink sync=false
+```
+
+**Option B: Convert to ROS Topics**
+
+For integrating the video with ROS:
+
+```bash
+python3 ros_publish_image.py
+```
+
+**⚠️ Important:** Run this in your **base system Python environment**, NOT in a conda environment. 
+
+**Reason:** Conda environments typically have OpenCV built without GStreamer support, which is required for receiving the UDP stream.
+
+```bash
+# Deactivate any conda if active
+conda deactivate
+
+# Then run
+python3 ros_publish_image.py
+``` 
+```
+
 ### Mock Sensor as Local Camera Device
 
 You can create a virtual camera device on Linux workstation to treat the streamed data as a local sensor:
