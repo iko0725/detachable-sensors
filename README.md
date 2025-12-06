@@ -293,3 +293,33 @@ rostopic echo /servo/status
 
 - UDP streaming is unencrypted
 - Use on trusted networks only
+
+# Other Sensors
+
+## Assistive Button (Audio Input)
+
+The assistive button is a physical button that connects via audio jack and is treated as an audio input device. It can be used as a soft e-stop or for other control purposes.
+
+### Testing Button Detection
+
+**On Raspberry Pi:**
+
+To test whether button presses can be detected, run the test script with monitoring enabled:
+
+**Parameters:**
+- `--id <number>`: Audio input device index (required). Use without `--id` to list available input devices.
+- `--monitor`: Enable continuous monitoring mode to print signal values every 0.5 seconds
+- `--threshold <number>`: Detection threshold (default: 200). Lower values make detection more sensitive.
+- `--debug`: Enable detailed debug output for troubleshooting
+
+**Example Usage:**
+
+```bash
+# This would list available audio input devices
+python3 test_button.py
+
+# Test button with device ID 10, monitoring enabled, custom threshold
+python3 test_button.py --id 10 --monitor --threshold 200
+```
+
+**Note:** The script will print "E-stop pressed!" when a button press is detected. Press Ctrl+C to stop monitoring.
