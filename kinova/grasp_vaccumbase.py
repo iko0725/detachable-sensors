@@ -35,7 +35,7 @@ except Exception:
     HAS_IG = False
 from arm_interface import ArmInterface, ArmManager, NUC_HOSTNAME, ARM_RPC_PORT, RPC_AUTHKEY
 
-
+manual_marker_size = 0.039
 def transform_slam2robotframe(trans_array, current_cartesian_pos, current_cartesian_ori):
     # trans_array = np.array([-0.2, 0.084, 0.68, 1])
     # rotation_matrix = R.from_quat([ 0.7332276284781932, 0.6445150550241504,  0.16954235816443167, -0.13502954295821645]).as_matrix()
@@ -262,7 +262,7 @@ class ArucoRobotTransform:
         
         # Marker size in meters (can be set via ROS param or constructor arg)
         # Default: 5cm (0.05m), adjust to match your actual marker size
-        self.marker_size = marker_size if marker_size is not None else rospy.get_param("~marker_size", 0.01)
+        self.marker_size = marker_size if marker_size is not None else rospy.get_param("~marker_size", manual_marker_size)
         rospy.loginfo(f"ArUco marker size set to {self.marker_size} meters")
 
 
@@ -464,7 +464,7 @@ if __name__ == '__main__':
         # Initialize ArUco detector
         # Marker size can be set via ROS param (~marker_size) or passed here
         # Default is 0.05m (5cm) - adjust to match your actual marker size
-        node = ArucoRobotTransform(marker_size=0.01)  # Or use None to use ROS param
+        node = ArucoRobotTransform(marker_size=manual_marker_size)  # Or use None to use ROS param
         time.sleep(1)
         current_state = arm_interface.get_state()['ee_pos']
         
@@ -740,8 +740,9 @@ if __name__ == '__main__':
                 print(f"    Calculated EE position: [{ee_position[0]:.4f}, {ee_position[1]:.4f}, {ee_position[2]:.4f}]")
                 print("="*60 + "\n")
                 
+                # fake_orientation = np.array([0.707, 0.707, 0, 0])
                 # Set end effector pose (position and orientation)
-                arm_interface.set_ee_pose(ee_position, quaternion)
+                arm_interface.set_ee_pose(ee_position, quaternion) # quaternion is the best match quaternion
                 # Store orientation info for later use
                 line_orientation = {
                     'direction_3d': direction_3d,  # Full 3D vector [dx, dy, dz]
@@ -770,6 +771,23 @@ if __name__ == '__main__':
     except rospy.ROSInterruptException:
         pass
 
+
+'''
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.05341174 -0.04923358  0.33152489] -> Robot 3D [0.49903269 0.36094363 0.03101502]
+ArUco ID 1 (pose-based) -> Camera 3D [ 0.00668382 -0.03729361  0.33303161] -> Robot 3D [0.48788924 0.40783393 0.02867957]
+ArUco ID 1 (pose-based) -> Camera 3D [-0.05011916 -0.02456556  0.36601014] -> Robot 3D [0.48663876 0.41338135 0.02089995]
+ArUco ID 0 (pose-based) -> Camera 3D [-0.00221054 -0.03615118  0.35899435] -> Robot 3D [0.49701381 0.36531506 0.02868928]
+ArUco ID 1 (pose-based) -> Camera 3D [-0.0010433  -0.09091298  0.35702559] -> Robot 3D [0.48996167 0.40939408 0.03356862]
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.0440097  -0.10039513  0.34788012] -> Robot 3D [0.4981226  0.3642162  0.04335033]
+ArUco ID 1 (pose-based) -> Camera 3D [-0.03775826 -0.03630513  0.25183064] -> Robot 3D [0.49326739 0.41262066 0.04463358]
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.00418182 -0.05733277  0.24727489] -> Robot 3D [0.5046178  0.36693361 0.04703109]
+ArUco ID 1 (pose-based) -> Camera 3D [ 0.00867439 -0.00619965  0.42597854] -> Robot 3D [0.48537954 0.40788021 0.0079851 ]
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.05706674 -0.018583    0.4238512 ] -> Robot 3D [0.49688893 0.35931776 0.01097085]
+ArUco ID 1 (pose-based) -> Camera 3D [0.00543826 0.0700502  0.22998303] -> Robot 3D [0.48036588 0.4072214  0.05017683]
+ArUco ID 0 (pose-based) -> Camera 3D [0.05043942 0.05806305 0.22887949] -> Robot 3D [0.4916045  0.36205536 0.05210969]
+ArUco ID 1 (pose-based) -> Camera 3D [-0.01185774 -0.00104707  0.29832815] -> Robot 3D [0.48397693 0.40928473 0.03621115]
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.03406347 -0.01290852  0.29439255] -> Robot 3D [0.49488005 0.36320292 0.04095767]
+'''
     #     # Get ArUco center in base frame (using pose estimation if available)
     #     if len(center_points_in_base) > 0:
     #         aruco_center_in_base = center_points_in_base[0]  # Use the first marker's center
@@ -855,3 +873,9 @@ if __name__ == '__main__':
     #             # user = input("Press y to move to ArUco position...")
     #             # if user == "y":
         
+'''
+ArUco ID 0 (pose-based) -> Camera 3D [ 0.02664953 -0.03063686  0.22335489] -> Robot 3D [0.54847467 0.48363157 0.02915532]
+ArUco ID 1 (pose-based) -> Camera 3D [0.02664522 0.01782953 0.22549773] -> Robot 3D [0.50000865 0.48363557 0.02700429]
+ArUco ID 1 (pose-based) -> Camera 3D [0.03479525 0.06689194 0.22580479] -> Robot 3D [0.5016372  0.48412468 0.03217908]
+ArUco ID 0 (pose-based) -> Camera 3D [0.0351928  0.01853453 0.22836675] -> Robot 3D [0.54999389 0.48372645 0.02960367]
+'''
