@@ -839,7 +839,7 @@ def main():
     
     camera_topic = rospy.get_param("~camera_topic", "/camera/color/image_raw")
     save_dir = rospy.get_param("~save_dir", "object_segmentation_viewpoints")
-    object_class = rospy.get_param("~object_class", "keyboard")
+    object_class = rospy.get_param("~object_class", "person")
     
     # VLM parameters
     vlm_type = rospy.get_param("~vlm_type", "clip")  # "clip", "llava", or None
