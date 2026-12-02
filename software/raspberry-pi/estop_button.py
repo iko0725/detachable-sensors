@@ -34,6 +34,9 @@ def suppress_stderr():
 with suppress_stderr():
     import pyaudio
 
+# Detection threshold on the raw int16 signal, in either direction.
+DEFAULT_THRESHOLD = 10000
+
 
 class Button:
     """Physical button that connects over audio jack."""
@@ -50,15 +53,29 @@ class Button:
         "Note that until this is addressed, the e-stop button will not be working."
     )
 
-    def __init__(self, input_device_index: int, debug: bool = False, monitor: bool = False) -> None:
+    def __init__(
+        self,
+        input_device_index: int,
+        debug: bool = False,
+        monitor: bool = False,
+        threshold: Union[int, float] = DEFAULT_THRESHOLD,
+    ) -> None:
         self.start_time = time.time()
         self.prev_data_arr: Optional[npt.NDArray] = None
         self.detection_time: Optional[float] = None
-        self.max_threshold: Union[int, float] = 10000
-        self.min_threshold: Union[int, float] = -10000
+        self.max_threshold: Union[int, float] = threshold
+        self.min_threshold: Union[int, float] = -threshold
         self.debug = debug
         self.monitor = monitor
         self.last_print_time = time.time()
+
+        # Everything the audio callback reads must exist before the stream opens:
+        # PyAudio starts the stream, and so the callback thread, inside open().
+        self.button_lock = Lock()
+        self.button_value = False
+        self.callback_count = 0  # Debug: track if callback is being called
+        self.max_seen = 0  # Debug: track maximum signal value seen
+        self.min_seen = 0  # Debug: track minimum signal value seen
 
         # Suppress ALSA/JACK warnings during PyAudio initialization
         with suppress_stderr():
@@ -76,8 +93,6 @@ class Button:
                     input_device_index=input_device_index,
                     stream_callback=self.__audio_callback,
                 )
-                # Start the stream - this is critical for the callback to be called!
-                self.stream.start_stream()
         except OSError as exc:
             raise RuntimeError(
                 (
@@ -87,21 +102,24 @@ class Button:
                 )
             )
 
-        self.button_lock = Lock()
-        self.button_value = False
-        self.callback_count = 0  # Debug: track if callback is being called
-        self.max_seen = 0  # Debug: track maximum signal value seen
-        self.min_seen = 0  # Debug: track minimum signal value seen
-
     def close(self) -> None:
         """Close the audio stream."""
-        if getattr(self, "stream", None) is not None:
-            try:
-                self.stream.stop_stream()
-                self.stream.close()
-            except Exception:
-                pass
-        self.audio.terminate()
+        with suppress_stderr():
+            if getattr(self, "stream", None) is not None:
+                try:
+                    self.stream.stop_stream()
+                    self.stream.close()
+                except Exception:
+                    pass
+            self.audio.terminate()
+
+    def is_active(self) -> bool:
+        """Whether the audio stream is still running.
+
+        PyAudio stops the stream if the callback raises, after which no press
+        can be detected, so callers should treat False as a fault.
+        """
+        return self.stream.is_active()
 
     def check(self) -> bool:
         """Check if the e-stop button has been pressed."""
@@ -135,24 +153,20 @@ class Button:
 
         self.callback_count += 1
         data_arr = np.frombuffer(data, dtype=np.int16)
-        
+        if data_arr.size == 0:
+            return (data, pyaudio.paContinue)
+
         # Track signal levels for debugging
-        if data_arr.size > 0:
-            curr_max = int(np.max(data_arr))
-            curr_min = int(np.min(data_arr))
-            curr_mean = float(np.mean(data_arr))
-            curr_std = float(np.std(data_arr))
-            if curr_max > self.max_seen:
-                self.max_seen = curr_max
-            if curr_min < self.min_seen:
-                self.min_seen = curr_min
+        curr_max = int(np.max(data_arr))
+        curr_min = int(np.min(data_arr))
+        if curr_max > self.max_seen:
+            self.max_seen = curr_max
+        if curr_min < self.min_seen:
+            self.min_seen = curr_min
 
         # Monitor mode: print signal values periodically
         current_time = time.time()
         if self.monitor and (current_time - self.last_print_time) >= 0.5:  # Print every 0.5 seconds
-            sample_values = data_arr[:10].tolist() if data_arr.size >= 10 else data_arr.tolist()
-            # print(f"[Signal] max={curr_max:6d}, min={curr_min:6d}, mean={curr_mean:8.1f}, std={curr_std:8.1f}, "
-            #       f"samples={sample_values}, callbacks={self.callback_count}")
             print(f"Button value: {self.button_value}, {curr_max - curr_min}")
             self.last_print_time = current_time
 
@@ -240,88 +254,55 @@ class Button:
         )
 
 
-if __name__ == "__main__":
-    # Redirect stderr to /dev/null to suppress ALSA/JACK warnings globally
-    # These warnings come from C libraries and are harmless but clutter output
-    original_stderr = sys.stderr
-    devnull = open(os.devnull, 'w')
-    sys.stderr = devnull
-    original_stderr_fd = original_stderr.fileno()
-    devnull_fd = devnull.fileno()
-    saved_stderr_fd = os.dup(original_stderr_fd)
-    os.dup2(devnull_fd, original_stderr_fd)
-    
+def list_input_devices() -> None:
+    """Print the index and name of every audio input device."""
+    with suppress_stderr():
+        audio = pyaudio.PyAudio()
     try:
-        # Set environment variables to suppress ALSA warnings
-        os.environ['PYTHONWARNINGS'] = 'ignore'
-        
-        # add argument parser
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--id", type=int, help="The index of the input device")
-        parser.add_argument("--debug", action="store_true", help="Enable debug output to diagnose button detection")
-        parser.add_argument("--monitor", action="store_true", help="Continuously print signal values to verify button is working")
-        parser.add_argument("--threshold", type=int, default=10000, help="Detection threshold (default: 10000)")
-        args = parser.parse_args()
-
-        # -1 is user emergency stop button
-        # 9 is experimenter emergency stop button
-        # 7 is transfer button
-
-        if args.id is None:
-            # Suppress ALSA/JACK warnings when listing devices
-            audio = pyaudio.PyAudio()
-            device_indices = []
-            for i in range(audio.get_device_count()):
-                device_info = audio.get_device_info_by_index(i)
-                if device_info.get("maxInputChannels", 0) > 0:  # Only consider input devices
-                    device_indices.append(i)
-                    print(f"Device {i}: {device_info.get('name', 'Unknown')}")
-            audio.terminate()
-            raise ValueError("Please provide the input device index, e.g., `--id 9`")
-
-        button = Button(args.id, debug=args.debug, monitor=args.monitor)
-        # Set custom threshold if provided
-        if args.threshold != 100:
-            button.max_threshold = args.threshold
-            button.min_threshold = -args.threshold
-            if args.debug or args.monitor:
-                print(f"Using custom threshold: ±{args.threshold}")
-        
-        if args.debug or args.monitor:
-            print(f"Button monitoring started. Waiting for button press...")
-            print(f"Detection threshold: ±{button.max_threshold}")
-            print("Press Ctrl+C to stop.")
-            if args.monitor:
-                print("Monitor mode: Signal values will be printed every 0.5 seconds")
-                print("Watch the signal values - they should change when you press the button!\n")
-        
-        try:
-            last_stats_time = time.time()
-            while True:
-                if button.check():
-                    print("E-stop pressed!")
-                    break
-                
-                # Print stats periodically in monitor mode (from main thread)
-                if args.monitor and (time.time() - last_stats_time) >= 2.0:
-                    stats = button.get_signal_stats()
-                    # print(f"\n[Status] Callbacks: {stats['callback_count']}, "
-                    #       f"Signal range: [{stats['min_seen']}, {stats['max_seen']}], "
-                    #       f"Threshold: ±{stats['max_threshold']}, "
-                    #       f"Stream active: {stats['is_active']}\n")
-                    last_stats_time = time.time()
-                
-                time.sleep(0.01)
-        finally:
-            button.close()
-    except (RuntimeError, ValueError) as e:
-        # Restore stderr temporarily to show errors
-        os.dup2(saved_stderr_fd, original_stderr_fd)
-        sys.stderr = original_stderr
-        raise
+        for i in range(audio.get_device_count()):
+            device_info = audio.get_device_info_by_index(i)
+            if device_info.get("maxInputChannels", 0) > 0:  # Only consider input devices
+                print(f"Device {i}: {device_info.get('name', 'Unknown')}")
     finally:
-        # Restore stderr
-        os.dup2(saved_stderr_fd, original_stderr_fd)
-        os.close(saved_stderr_fd)
-        sys.stderr = original_stderr
-        devnull.close()
+        with suppress_stderr():
+            audio.terminate()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Print a line each time the e-stop button is pressed.")
+    parser.add_argument("--id", type=int, help="The index of the input device; omit it to list the devices")
+    parser.add_argument("--debug", action="store_true", help="Enable debug output to diagnose button detection")
+    parser.add_argument("--monitor", action="store_true", help="Continuously print signal values to verify button is working")
+    parser.add_argument("--threshold", type=int, default=DEFAULT_THRESHOLD,
+                        help=f"Detection threshold (default: {DEFAULT_THRESHOLD}); lower is more sensitive")
+    args = parser.parse_args()
+
+    if args.id is None:
+        list_input_devices()
+        parser.error("pass the input device index of the button, e.g. `--id 9`")
+
+    # Only PyAudio's own setup and teardown are silenced (inside Button), so a
+    # traceback from the audio callback still reaches the terminal.
+    button = Button(args.id, debug=args.debug, monitor=args.monitor, threshold=args.threshold)
+    print(f"Detection threshold: ±{button.max_threshold}")
+    print("Waiting for button presses. Press Ctrl+C to stop.")
+    if args.monitor:
+        print("Monitor mode: Signal values will be printed every 0.5 seconds")
+        print("Watch the signal values - they should change when you press the button!\n")
+
+    try:
+        while True:
+            if not button.is_active():
+                raise RuntimeError("The audio stream stopped, so presses are no longer detected.")
+            if button.check():
+                print("E-stop pressed!")
+                button.reset()
+            time.sleep(0.01)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        button.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -340,10 +340,17 @@ python3 raspberry-pi/estop_button.py --id 10 --monitor --threshold 200
 |---|---|
 | `--id <number>` | Audio input device index (required); run without it to list the devices |
 | `--monitor` | Print the signal values every 0.5 seconds |
-| `--threshold <number>` | Detection threshold (default 200); lower is more sensitive |
+| `--threshold <number>` | Detection threshold (default 10000); lower is more sensitive |
 | `--debug` | Print detailed debugging output |
 
-The script prints "E-stop pressed!" on each press. Press Ctrl+C to stop.
+The script prints "E-stop pressed!" on each press. Press Ctrl+C to stop. If the audio stream stops, it exits with an error instead of silently missing presses.
+
+The press detection has unit tests that run on any computer, without the button or PyAudio:
+
+```bash
+pip install numpy pytest
+python3 -m pytest raspberry-pi/tests
+```
 
 ## :mag: Troubleshooting
 
